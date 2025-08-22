@@ -39,17 +39,18 @@ export class RedisManager {
     // The client ID is generated randomly to ensure uniqueness
     // The client subscribes to the response channel and waits for a message
    
-    public sendAndAwait(message: MessageToEngine) {
-        return new Promise<MessageFromOrderbook>((resolve) => {
-            const id = this.getRandomClientId();
-            // subscribe to a pub/sub channel with a unique ID
-            this.client.subscribe(id, (message) => {
-                this.client.unsubscribe(id);
-                resolve(JSON.parse(message));
+        public sendAndAwait(message: MessageToEngine) {
+            return new Promise<MessageFromOrderbook>((resolve) => {
+                const id = this.getRandomClientId();
+                // subscribe to a pub/sub channel with a unique ID
+                this.client.subscribe(id, (message) => {  // this is the callback function when called when we get the message back from the publisher
+                    
+                    this.client.unsubscribe(id);  // had to unsubscribe when the message is received
+                    resolve(JSON.parse(message));
+                });
+                this.publisher.lPush("messages", JSON.stringify({ clientId: id, message }));
             });
-            this.publisher.lPush("messages", JSON.stringify({ clientId: id, message }));
-        });
-    }
+        }
 
     public getRandomClientId() {
         return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
