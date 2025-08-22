@@ -9,9 +9,9 @@ export class RedisManager {
     private static instance: RedisManager;
 
     private constructor() {
-        this.client = createClient();
-        this.client.connect();
-        this.publisher = createClient();
+        this.client = createClient();  //client to subscribe from the pub/sub
+        this.client.connect(); 
+        this.publisher = createClient(); // publisher to publish on the queue or the pub/sub
         this.publisher.connect();
     }
 
@@ -55,4 +55,4 @@ export class RedisManager {
         return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
     }
 
-}
+} 
