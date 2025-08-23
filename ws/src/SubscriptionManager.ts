@@ -3,8 +3,8 @@ import { UserManager } from "./UserManager";
 
 export class SubscriptionManager {
     private static instance: SubscriptionManager;
-    private subscriptions: Map<string, string[]> = new Map();
-    private   reverseSubscriptions: Map<string, string[]> = new Map();
+    private subscriptions: Map<string, string[]> = new Map();  //what channel each user is subscribe to user to channel mapping 
+    private reverseSubscriptions: Map<string, string[]> = new Map();  //channel to user mapping 
     private redisClient: RedisClientType;
 
     private constructor() {
@@ -24,13 +24,15 @@ export class SubscriptionManager {
             return
         }
 
-        this.subscriptions.set(userId, (this.subscriptions.get(userId) || []).concat(subscription));
+        this.subscriptions.set(userId, (this.subscriptions.get(userId) || []).concat(subscription));  // get the current array of subscriptions 
         this.reverseSubscriptions.set(subscription, (this.reverseSubscriptions.get(subscription) || []).concat(userId));
         if (this.reverseSubscriptions.get(subscription)?.length === 1) {
 
             this.redisClient.subscribe(subscription, this.redisCallbackHandler);
         }
     }
+
+// this function recieve message from the redis channel adn forward message to all the users 
 
     private redisCallbackHandler = (message: string, channel: string) => {
         const parsedMessage = JSON.parse(message);
@@ -61,3 +63,7 @@ export class SubscriptionManager {
         return this.subscriptions.get(userId) || [];
     }
 }
+// Efficient Redis Usage: Only maintains Redis subscriptions when users are actually listening
+// Memory Management: Cleans up subscriptions when users disconnect
+// Broadcasting: Single Redis message reaches all interested users
+// Centralized Management: Single point for all subscription logic
