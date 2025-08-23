@@ -42,16 +42,16 @@ export class RedisManager {
         }
         return this.instance;
     }
-  
-    public pushMessage(message: DbMessage) {
+
+    public pushMessage(message: DbMessage) {  // push a message to the db_processor queue
         this.client.lPush("db_processor", JSON.stringify(message));
     }
 
-    public publishMessage(channel: string, message: WsMessage) {
+    public publishMessage(channel: string, message: WsMessage) { // publish message to the websocket server 
         this.client.publish(channel, JSON.stringify(message));
     }
 
-    public sendToApi(clientId: string, message: MessageToApi) {
+    public sendToApi(clientId: string, message: MessageToApi) { //send message to the api it is waiting for the response 
         this.client.publish(clientId, JSON.stringify(message));
     }
 }
