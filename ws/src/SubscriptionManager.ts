@@ -4,7 +4,7 @@ import { UserManager } from "./UserManager";
 export class SubscriptionManager {
     private static instance: SubscriptionManager;
     private subscriptions: Map<string, string[]> = new Map();
-    private reverseSubscriptions: Map<string, string[]> = new Map();
+    private   reverseSubscriptions: Map<string, string[]> = new Map();
     private redisClient: RedisClientType;
 
     private constructor() {
