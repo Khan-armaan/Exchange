@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>sendAndAwait — Exchange Architecture</title>
+<style>
+  :root {
+    --bg: #0b0f1a;
+    --panel: #121829;
+    --panel-2: #0f1524;
+    --border: #24304d;
+    --text: #e6ecff;
+    --muted: #8b98bd;
+    --api: #4f8cff;
+    --engine: #ff7a59;
+    --redis: #e0245e;
+    --queue: #f5a623;
+    --pubsub: #2ecc71;
+    --accent: #a78bfa;
+    --glow: 0 0 0 1px rgba(255,255,255,.04), 0 8px 30px rgba(0,0,0,.45);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #16203a 0%, var(--bg) 60%);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 32px 20px 80px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.3px; }
+  header p { color: var(--muted); margin: 0 0 4px; max-width: 760px; }
+  code { font-family: "SF Mono", ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .pill { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+
+  /* controls */
+  .controls { display:flex; gap:10px; align-items:center; margin:22px 0 10px; flex-wrap:wrap; }
+  button {
+    background: var(--api); color:#fff; border:none; padding:10px 18px; border-radius:10px;
+    font-size:14px; font-weight:600; cursor:pointer; transition:transform .1s, filter .2s;
+  }
+  button:hover { filter:brightness(1.1); }
+  button:active { transform:translateY(1px); }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
+  .step-label { color:var(--muted); font-size:13px; min-width:260px; }
+  .step-label b { color:var(--accent); }
+
+  /* stage */
+  .stage {
+    position:relative; background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--border); border-radius:18px; padding:28px 24px 36px;
+    box-shadow:var(--glow); margin-top:8px;
+  }
+  .lanes { display:grid; grid-template-columns:1fr 1fr 1fr; gap:0; position:relative; }
+  .lane { text-align:center; position:relative; z-index:2; }
+  .node {
+    display:inline-flex; flex-direction:column; align-items:center; gap:6px;
+    padding:16px 20px; border-radius:14px; border:1px solid var(--border);
+    background:#0d1322; min-width:170px; position:relative;
+  }
+  .node .emoji { font-size:26px; }
+  .node .name { font-weight:700; font-size:15px; }
+  .node .sub { font-size:11.5px; color:var(--muted); }
+  .node.api { box-shadow:0 0 0 1px rgba(79,140,255,.35), 0 0 24px rgba(79,140,255,.12); }
+  .node.redis { box-shadow:0 0 0 1px rgba(224,36,94,.35), 0 0 24px rgba(224,36,94,.12); }
+  .node.engine { box-shadow:0 0 0 1px rgba(255,122,89,.35), 0 0 24px rgba(255,122,89,.12); }
+  .node.active { outline:2px solid var(--accent); outline-offset:3px; }
+
+  /* redis internal boxes */
+  .redis-inner { display:flex; flex-direction:column; gap:10px; margin-top:14px; width:100%; }
+  .rbox { border:1px dashed var(--border); border-radius:10px; padding:8px 10px; font-size:12px; text-align:left; background:#0b1120; }
+  .rbox .t { font-weight:700; font-size:11px; letter-spacing:.4px; text-transform:uppercase; }
+  .rbox.queue .t { color:var(--queue); }
+  .rbox.pubsub .t { color:var(--pubsub); }
+  .rbox .d { color:var(--muted); }
+
+  /* flow track + token */
+  .track { position:absolute; inset:0; z-index:1; pointer-events:none; }
+  .token {
+    position:absolute; top:64px; left:0; width:auto; padding:5px 11px; border-radius:999px;
+    font-size:11.5px; font-weight:700; color:#0b0f1a; white-space:nowrap;
+    background:var(--accent); box-shadow:0 6px 18px rgba(167,139,250,.5);
+    opacity:0; transform:translateX(-50%);
+    transition:left .9s cubic-bezier(.5,0,.3,1), top .9s cubic-bezier(.5,0,.3,1), opacity .3s, background .3s;
+  }
+  .lane-title { font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-bottom:12px; }
+
+  /* step log */
+  .log { margin-top:24px; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:16px 18px; }
+  .card h3 { margin:0 0 10px; font-size:14px; }
+  ol.steps { margin:0; padding-left:20px; }
+  ol.steps li { margin:8px 0; color:var(--muted); font-size:13.5px; transition:color .2s; }
+  ol.steps li.on { color:var(--text); }
+  ol.steps li.on b { color:var(--accent); }
+  ol.steps li code { color:#ffd7a8; font-size:12.5px; }
+
+  pre {
+    background:#0a0f1c; border:1px solid var(--border); border-radius:12px; padding:14px 16px;
+    overflow:auto; font-size:12.5px; margin:0; color:#cdd6f4;
+  }
+  pre .k { color:#c792ea; } pre .s { color:#c3e88d; } pre .c { color:#546e7a; font-style:italic; }
+  pre .fn { color:#82aaff; } pre .hl { background:rgba(167,139,250,.16); border-radius:3px; }
+
+  /* routes table */
+  section.routes { margin-top:34px; }
+  h2 { font-size:19px; margin:0 0 4px; }
+  .sub2 { color:var(--muted); font-size:13.5px; margin:0 0 16px; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:11px 12px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  td code { color:#ffd7a8; }
+  .badge { font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; }
+  .badge.engine { background:rgba(255,122,89,.15); color:#ffb59e; border:1px solid rgba(255,122,89,.35); }
+  .badge.db { background:rgba(46,204,113,.13); color:#a6e9c5; border:1px solid rgba(46,204,113,.35); }
+  .badge.stub { background:rgba(139,152,189,.13); color:var(--muted); border:1px solid var(--border); }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; margin:12px 0 0; font-size:12.5px; color:var(--muted); }
+  .legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:middle; }
+  .lg-engine::before { background:var(--engine); } .lg-db::before { background:var(--pubsub); } .lg-stub::before { background:var(--muted); }
+
+  .why { margin-top:34px; }
+  .why .card { border-left:3px solid var(--accent); }
+  .why ul { margin:6px 0 0; padding-left:18px; } .why li { margin:6px 0; font-size:13.5px; color:var(--muted); }
+  .why li b { color:var(--text); }
+  .foot { color:var(--muted); font-size:12px; margin-top:30px; text-align:center; }
+
+  @media (max-width:760px){ .log{grid-template-columns:1fr;} .node{min-width:0;width:100%;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔁 <code>sendAndAwait</code> — turning an async queue into a synchronous API</h1>
+    <p>The API is HTTP (caller waits for a reply). The Engine is fed by a fire-and-forget Redis <b>queue</b>.
+       This pattern bridges the two using a <b>unique correlation ID</b> + a one-shot <b>pub/sub</b> reply channel.</p>
+    <span class="pill">api/src/RedisManager.ts · lines 42–53</span>
+  </header>
+
+  <div class="controls">
+    <button id="play">▶ Play the handshake</button>
+    <button id="next" class="ghost">Step ›</button>
+    <button id="reset" class="ghost">Reset</button>
+    <span class="step-label" id="stepLabel"><b>Ready.</b> Press play to watch one order travel through the system.</span>
+  </div>
+
+  <div class="stage">
+    <div class="lanes">
+      <div class="lane">
+        <div class="lane-title">API service · :3000</div>
+        <div class="node api" id="n-api">
+          <span class="emoji">🌐</span>
+          <span class="name">Express API</span>
+          <span class="sub">route handler awaits a Promise</span>
+        </div>
+      </div>
+
+      <div class="lane">
+        <div class="lane-title">Redis · :6379</div>
+        <div class="node redis" id="n-redis">
+          <span class="emoji">🧠</span>
+          <span class="name">Redis</span>
+          <span class="sub">message broker</span>
+          <div class="redis-inner">
+            <div class="rbox queue" id="r-queue">
+              <div class="t">Queue · "messages"</div>
+              <div class="d">LPUSH → RPOP · exactly-one consumer</div>
+            </div>
+            <div class="rbox pubsub" id="r-pubsub">
+              <div class="t">Pub/Sub · channel = clientId</div>
+              <div class="d">private one-shot reply address</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lane">
+        <div class="lane-title">Engine · single thread</div>
+        <div class="node engine" id="n-engine">
+          <span class="emoji">⚙️</span>
+          <span class="name">Matching Engine</span>
+          <span class="sub">in-memory · processes one order at a time</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="track">
+      <div class="token" id="token">order</div>
+    </div>
+  </div>
+
+  <div class="log">
+    <div class="card">
+      <h3>The 6-step handshake</h3>
+      <ol class="steps" id="stepsList">
+        <li data-step="1"><b>1. Generate correlation ID.</b> API creates a random <code>clientId</code> — a private reply address for this one request.</li>
+        <li data-step="2"><b>2. Subscribe first.</b> API subscribes to pub/sub channel <code>clientId</code> <i>before</i> sending, so the reply can't arrive early and get lost.</li>
+        <li data-step="3"><b>3. LPUSH to queue.</b> API pushes <code>{clientId, message}</code> onto the <code>messages</code> list. The Promise stays <b>pending</b>.</li>
+        <li data-step="4"><b>4. Engine RPOPs &amp; processes.</b> The single-threaded loop pops it, matches the order, updates balances.</li>
+        <li data-step="5"><b>5. Engine PUBLISHes reply.</b> Engine publishes the result to the <code>clientId</code> channel via <code>sendToApi()</code>.</li>
+        <li data-step="6"><b>6. Callback resolves.</b> API's subscribe callback fires → <code>unsubscribe(clientId)</code> → <code>resolve()</code> → <code>res.json()</code>.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>The exact code — <code>api/src/RedisManager.ts:42</code></h3>
+<pre><span class="k">public</span> <span class="fn">sendAndAwait</span>(message: MessageToEngine) {
+  <span class="k">return new</span> <span class="fn">Promise</span>&lt;MessageFromOrderbook&gt;((resolve) =&gt; {
+    <span class="hl">const id = <span class="k">this</span>.getRandomClientId();</span>          <span class="c">// ① correlation id</span>
+    <span class="hl"><span class="k">this</span>.client.<span class="fn">subscribe</span>(id, (message) =&gt; {</span>       <span class="c">// ② listen first</span>
+      <span class="k">this</span>.client.<span class="fn">unsubscribe</span>(id);              <span class="c">// ⑥ one-shot cleanup</span>
+      <span class="fn">resolve</span>(JSON.parse(message));           <span class="c">// ⑥ HTTP unblocks</span>
+    });
+    <span class="hl"><span class="k">this</span>.publisher.<span class="fn">lPush</span>(<span class="s">"messages"</span>,</span>            <span class="c">// ③ enqueue order</span>
+      JSON.stringify({ clientId: id, message }));
+  });
+}</pre>
+    </div>
+  </div>
+
+  <section class="routes">
+    <h2>Which API calls go through <code>sendAndAwait</code>?</h2>
+    <p class="sub2">Only <b>engine-state</b> operations use the handshake. Historical/analytical reads skip the engine and hit TimescaleDB directly.</p>
+    <table>
+      <thead>
+        <tr><th>Route</th><th>File</th><th>Engine message</th><th>Path</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>POST /api/v1/order</code></td><td>routes/order.ts:7</td><td><code>CREATE_ORDER</code></td><td><span class="badge engine">sendAndAwait → Engine</span></td></tr>
+        <tr><td><code>DELETE /api/v1/order</code></td><td>routes/order.ts:24</td><td><code>CANCEL_ORDER</code></td><td><span class="badge engine">sendAndAwait → Engine</span></td></tr>
+        <tr><td><code>GET /api/v1/order/open</code></td><td>routes/order.ts:36</td><td><code>GET_OPEN_ORDERS</code></td><td><span class="badge engine">sendAndAwait → Engine</span></td></tr>
+        <tr><td><code>GET /api/v1/depth</code></td><td>routes/depth.ts:8</td><td><code>GET_DEPTH</code></td><td><span class="badge engine">sendAndAwait → Engine</span></td></tr>
+        <tr><td><code>GET /api/v1/klines</code></td><td>routes/kline.ts:16</td><td>—</td><td><span class="badge db">Direct → TimescaleDB</span></td></tr>
+        <tr><td><code>GET /api/v1/trades</code></td><td>routes/trades.ts:5</td><td>—</td><td><span class="badge stub">Stub (returns {})</span></td></tr>
+        <tr><td><code>GET /api/v1/tickers</code></td><td>routes/ticker.ts:6</td><td>—</td><td><span class="badge stub">Stub (returns {})</span></td></tr>
+      </tbody>
+    </table>
+    <div class="legend">
+      <span class="lg-engine">Handshake through the engine (in-memory, authoritative state)</span>
+      <span class="lg-db">Direct DB read (async-persisted history)</span>
+      <span class="lg-stub">Not yet implemented</span>
+    </div>
+  </section>
+
+  <section class="why">
+    <div class="card">
+      <h3>💡 Why build it this way</h3>
+      <ul>
+        <li><b>Decoupling.</b> The engine never knows HTTP exists; the API never imports engine internals. They only share message shapes.</li>
+        <li><b>Correlation ID = RPC over a message bus.</b> Same idea as AMQP's <code>reply_to</code> + <code>correlation_id</code>. The random <code>clientId</code> guarantees each reply reaches the exact request that's waiting.</li>
+        <li><b>Queue vs Pub/Sub, on purpose.</b> Orders go on a <b>queue</b> (must not be lost, exactly-one consumer). Replies go on <b>pub/sub</b> (ephemeral, targeted). Right tool per job.</li>
+        <li><b>Serialized correctness.</b> Because everything funnels through one queue into one single-threaded engine, there are no locks or race conditions on balances.</li>
+        <li><b>Subscribe-before-send.</b> Subscribing first (step 2) closes the race window where a fast engine reply could arrive before the listener exists.</li>
+      </ul>
+    </div>
+  </section>
+
+  <p class="foot">Exchange · matching-engine microservice architecture — <code>sendAndAwait</code> deep dive</p>
+</div>
+
+<script>
+(function () {
+  const token = document.getElementById('token');
+  const label = document.getElementById('stepLabel');
+  const nodes = { api: document.getElementById('n-api'), redis: document.getElementById('n-redis'), engine: document.getElementById('n-engine') };
+  const rQueue = document.getElementById('r-queue');
+  const rPubsub = document.getElementById('r-pubsub');
+  const stepEls = [...document.querySelectorAll('#stepsList li')];
+
+  // positions are % across the stage
+  const P = { api: 16, redis: 50, engine: 84 };
+
+  const steps = [
+    { n:1, text:'① API generates a unique <b>clientId</b> (correlation id).',
+      pos:P.api, top:64, color:'#4f8cff', tok:'clientId', active:['api'], glow:null },
+    { n:2, text:'② API <b>subscribes</b> to pub/sub channel = clientId (listen before sending).',
+      pos:P.redis, top:150, color:'#2ecc71', tok:'subscribe(clientId)', active:['api','redis'], glow:rPubsub },
+    { n:3, text:'③ API <b>LPUSH</b>es the order onto the "messages" queue. Promise is now <b>pending</b>.',
+      pos:P.redis, top:96, color:'#f5a623', tok:'{clientId, order}', active:['redis'], glow:rQueue },
+    { n:4, text:'④ Engine <b>RPOP</b>s the order and processes it (match, update balances).',
+      pos:P.engine, top:64, color:'#ff7a59', tok:'order', active:['engine'], glow:null },
+    { n:5, text:'⑤ Engine <b>PUBLISH</b>es the result to the clientId channel.',
+      pos:P.redis, top:150, color:'#2ecc71', tok:'ORDER_PLACED', active:['engine','redis'], glow:rPubsub },
+    { n:6, text:'⑥ Callback fires → <b>unsubscribe</b> → <b>resolve()</b> → res.json(). Caller unblocks!',
+      pos:P.api, top:64, color:'#a78bfa', tok:'✓ response', active:['api'], glow:null },
+  ];
+
+  let i = -1, playing = false, timer = null;
+
+  function clearGlow(){ [rQueue,rPubsub].forEach(e=>e.style.boxShadow=''); }
+  function clearActive(){ Object.values(nodes).forEach(n=>n.classList.remove('active')); }
+
+  function render(idx){
+    const s = steps[idx];
+    token.style.opacity = 1;
+    token.style.left = s.pos + '%';
+    token.style.top = s.top + 'px';
+    token.style.background = s.color;
+    token.textContent = s.tok;
+    label.innerHTML = s.text;
+
+    clearActive(); s.active.forEach(k=>nodes[k].classList.add('active'));
+    clearGlow(); if (s.glow) s.glow.style.boxShadow = '0 0 0 1px '+s.color+', 0 0 18px '+s.color;
+
+    stepEls.forEach(el => el.classList.toggle('on', Number(el.dataset.step) === s.n));
+  }
+
+  function next(){
+    i = (i + 1) % steps.length;
+    if (i === 0 && playing) { /* loop restart */ }
+    render(i);
+    return i;
+  }
+
+  document.getElementById('next').onclick = () => { stop(); next(); };
+
+  function stop(){ playing = false; clearInterval(timer); document.getElementById('play').textContent = '▶ Play the handshake'; }
+
+  document.getElementById('play').onclick = function(){
+    if (playing){ stop(); return; }
+    playing = true; this.textContent = '⏸ Pause';
+    next();
+    timer = setInterval(() => {
+      const cur = next();
+      if (cur === steps.length - 1) {
+        // pause a beat on the final step, then stop
+        setTimeout(() => { if (playing) { stop(); } }, 100);
+      }
+    }, 1600);
+  };
+
+  document.getElementById('reset').onclick = function(){
+    stop(); i = -1;
+    token.style.opacity = 0; token.style.left = '16%'; token.style.top = '64px';
+    clearActive(); clearGlow();
+    stepEls.forEach(el=>el.classList.remove('on'));
+    label.innerHTML = '<b>Ready.</b> Press play to watch one order travel through the system.';
+  };
+})();
+</script>
+</body>
+</html>
